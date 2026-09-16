@@ -1,0 +1,137 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700;800&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface2: #f1f5f9;
+  --color-surface3: #e2e8f0;
+  --color-navy: #0f172a;
+  --color-navy2: #1e293b;
+  --color-red: #e11d48;
+  --color-red-light: #fff1f2;
+  --color-red-dim: #be123c;
+  --color-orange: #ea580c;
+  --color-green: #059669;
+  --color-blue: #2563eb;
+  --color-text: #0f172a;
+  --color-muted: #64748b;
+  --color-border: #e2e8f0;
+  --color-border2: #cbd5e1;
+  --font-main: 'IBM Plex Sans Thai', 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+html, body, #root {
+  height: 100%;
+  background-color: #f8fafc;
+  color: #0f172a;
+  font-family: var(--font-main);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Figma Make Edit Mode outline */
+[contenteditable="true"] {
+  outline: 2px dashed #3b82f6;
+  outline-offset: 3px;
+  border-radius: 4px;
+  cursor: text;
+  min-width: 24px;
+  display: inline-block;
+  background-color: rgba(59, 130, 246, 0.04);
+}
+[contenteditable="true"]:focus {
+  outline: 2px solid #2563eb;
+  background-color: rgba(59, 130, 246, 0.08);
+}
+
+/* Micro-animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.fade-in {
+  animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pulseDot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+}
+.pulse-dot {
+  animation: pulseDot 2s infinite ease-in-out;
+}
+
+/* Tag chips & badges */
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  background: white;
+  color: #475569;
+}
+.tag-chip:hover {
+  border-color: #94a3b8;
+  color: #0f172a;
+  background: #f8fafc;
+}
+.tag-chip.active {
+  background: #0f172a;
+  color: white;
+  border-color: #0f172a;
+}
+
+/* Responsive layout utilities */
+.hidden-mobile {
+  display: flex !important;
+}
+.show-mobile {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .hidden-mobile {
+    display: none !important;
+  }
+  .show-mobile {
+    display: block !important;
+  }
+}

@@ -1,0 +1,3 @@
+-- No demo/user records are included.
+-- The application starts empty and reads real records from Supabase.
+-- System option values are created by supabase_schema.sql.
