@@ -437,6 +437,9 @@ export default function App() {
   const totalReportsCount = reports.reduce((s, r) => s + r.times, 0);
   const mockReportsCount = reports.filter(r => r.isMock).length;
   const realReportsCount = reports.length - mockReportsCount;
+  const publicReports = reports.filter(r => r.status === "approved");
+  const publicTotalDamage = publicReports.reduce((sum, report) => sum + report.amount, 0);
+  const publicTotalReportsCount = publicReports.reduce((sum, report) => sum + report.times, 0);
 
   // Search Logic
   const doSearch = (
@@ -472,7 +475,7 @@ export default function App() {
     setSearchResults(null);
 
     setTimeout(() => {
-      let filtered = reports.filter(r => {
+      let filtered = publicReports.filter(r => {
         const matchAccount = cleanAccount ? normalizeStr(r.accountNumber).includes(cleanAccount) : true;
         const matchName = cleanName ? r.name.toLowerCase().includes(cleanName) : true;
         const matchId = cleanId ? (r.idCard ? normalizeStr(r.idCard).includes(cleanId) : false) : true;
@@ -831,7 +834,7 @@ export default function App() {
         evidence_url: reportForm.evidenceUrl.trim() || null,
         reporter_user_id: user?.id || null,
         is_mock: false,
-        status: "approved",
+        status: "pending",
       })
       .select("*")
       .single();
@@ -855,7 +858,7 @@ export default function App() {
       localStorage.setItem("bs_my_report_ids", JSON.stringify(myIds));
     } catch {}
 
-    showToast("บันทึกข้อมูลรายงานคนโกงเข้าสู่ระบบแล้ว");
+    showToast("ส่งข้อมูลรายงานเข้าสู่ระบบแล้ว รอแอดมินตรวจสอบ");
   };
 
   const handleCreateAnotherReport = () => {
@@ -935,6 +938,24 @@ export default function App() {
     if (selectedReport?.id === id) setSelectedReport(null);
     if (editingReport?.id === id) setEditingReport(null);
     showToast(`ลบรายงานรหัส #${id} เรียบร้อย`);
+  };
+
+  const handleApproveReport = async (id: number) => {
+    const { data, error } = await supabase
+      .from("reports")
+      .update({ status: "approved" })
+      .eq("id", id)
+      .select("*")
+      .single();
+
+    if (error) {
+      showToast(`ยืนยันข้อมูลไม่สำเร็จ: ${error.message}`);
+      return;
+    }
+
+    const approvedReport = mapReport(data);
+    setReports(prev => prev.map(report => (report.id === id ? approvedReport : report)));
+    showToast(`ยืนยันรายงาน #${id} และเผยแพร่บนหน้าเว็บไซต์แล้ว`);
   };
 
   const handlePurgeMockData = async () => {
@@ -1072,7 +1093,7 @@ export default function App() {
           <div style={{ display: "flex", alignItems: "center", gap: 6 }} className="hidden-mobile">
             {([
               { key: "home", label: "หน้าหลัก" },
-              { key: "search", label: `ตรวจสอบบัญชี/ผู้ขาย (${reports.length})` },
+              { key: "search", label: `ตรวจสอบบัญชี/ผู้ขาย (${publicReports.length})` },
               { key: "report", label: "แจ้งรายงานคนโกง" },
               { key: "appeal", label: `ยื่นอุทธรณ์ (${appeals.length})` },
               { key: "about", label: "เกี่ยวกับเรา" },
@@ -1296,7 +1317,7 @@ export default function App() {
           <div style={{ backgroundColor: "#090d16", borderTop: "1px solid rgba(255,255,255,0.1)", padding: "14px 1.5rem" }}>
             {([
               { key: "home", label: "หน้าหลัก" },
-              { key: "search", label: `ตรวจสอบบัญชี/ผู้ขาย (${reports.length})` },
+              { key: "search", label: `ตรวจสอบบัญชี/ผู้ขาย (${publicReports.length})` },
               { key: "report", label: "แจ้งรายงานคนโกง" },
               { key: "appeal", label: `ยื่นอุทธรณ์ (${appeals.length})` },
               { key: "about", label: "เกี่ยวกับเรา" },
@@ -1442,7 +1463,7 @@ export default function App() {
               >
                 <span className="pulse-dot" style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "var(--color-red)", display: "inline-block" }} />
                 <E editMode={em} tag="span" style={{ color: "#fda4af", fontSize: 13, fontWeight: 600 }}>
-                  ฐานข้อมูล Realtime · มีรายงานสะสม {reports.length} รายการ (ตรวจสอบก่อนโอนเงิน)
+                  ฐานข้อมูล Realtime · มีรายงานสะสม {publicReports.length} รายการ (ตรวจสอบก่อนโอนเงิน)
                 </E>
               </div>
 
@@ -1509,21 +1530,21 @@ export default function App() {
               {[
                 {
                   iconName: "shield" as IconName,
-                  value: reports.length.toLocaleString(),
+                  value: publicReports.length.toLocaleString(),
                   label: "รายงานในระบบ",
                   color: "#e11d48",
                   bg: "#fff1f2",
                 },
                 {
                   iconName: "warning" as IconName,
-                  value: totalReportsCount.toLocaleString(),
+                  value: publicTotalReportsCount.toLocaleString(),
                   label: "ครั้งที่ถูกร้องเรียน",
                   color: "#ea580c",
                   bg: "#fff7ed",
                 },
                 {
                   iconName: "money" as IconName,
-                  value: `฿${totalDamage.toLocaleString()}`,
+                  value: `฿${publicTotalDamage.toLocaleString()}`,
                   label: "มูลค่าความเสียหาย",
                   color: "#dc2626",
                   bg: "#fef2f2",
@@ -1606,14 +1627,14 @@ export default function App() {
                     fontWeight: 600,
                   }}
                 >
-                  ดูทั้งหมด ({reports.length}) →
+                  ดูทั้งหมด ({publicReports.length}) →
                 </button>
               </div>
             </div>
 
             {/* SINGLE COLUMN 1-BY-1 LIST */}
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {reports.slice(0, 8).map((r, i) => (
+              {publicReports.slice(0, 8).map((r, i) => (
                 <ReportCard
                   key={r.id}
                   report={r}
@@ -1685,7 +1706,7 @@ export default function App() {
                 </E>
               </div>
               <E editMode={em} tag="p" style={{ color: "var(--color-muted)", fontSize: 14, margin: "4px 0 0" }}>
-                ค้นหาข้อมูลคนโกงในระบบ ({reports.length} รายการ) ทั้งข้อมูลการชำระเงิน และประเภทสิ่งของที่โดนโกง
+                ค้นหาข้อมูลคนโกงในระบบ ({publicReports.length} รายการ) ทั้งข้อมูลการชำระเงิน และประเภทสิ่งของที่โดนโกง
               </E>
             </div>
             <button
@@ -1880,7 +1901,7 @@ export default function App() {
                   onClick={resetSearch}
                   style={{ fontSize: 13, color: "#475569", background: "none", border: "none", cursor: "pointer", textDecoration: "underline" }}
                 >
-                  แสดงรายงานทั้งหมด ({reports.length})
+                  แสดงรายงานทั้งหมด ({publicReports.length})
                 </button>
               </div>
 
@@ -1944,12 +1965,12 @@ export default function App() {
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={{ width: 4, height: 20, backgroundColor: "var(--color-navy)", borderRadius: 2 }} />
                   <E editMode={em} tag="h2" style={{ fontSize: "1.15rem", fontWeight: 800, margin: 0 }}>
-                    รายงานคนโกงทั้งหมดในระบบ ({reports.length} รายการ)
+                    รายงานคนโกงทั้งหมดในระบบ ({publicReports.length} รายการ)
                   </E>
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {reports.map((r, i) => (
+                {publicReports.map((r, i) => (
                   <ReportCard
                     key={r.id}
                     report={r}
@@ -2821,18 +2842,41 @@ export default function App() {
                         <td style={{ padding: "10px 12px", color: "#b91c1c", fontWeight: 600 }}>{r.itemDetail || "-"}</td>
                         <td style={{ padding: "10px 12px", fontWeight: 700, color: "var(--color-red)" }}>฿{r.amount.toLocaleString()}</td>
                         <td style={{ padding: "10px 12px" }}>
-                          {r.isMock ? (
-                            <span style={{ backgroundColor: "#f1f5f9", color: "#64748b", padding: "2px 8px", borderRadius: 12, fontSize: 11 }}>
-                              Mockup
-                            </span>
-                          ) : (
-                            <span style={{ backgroundColor: "#dcfce7", color: "#15803d", padding: "2px 8px", borderRadius: 12, fontSize: 11, fontWeight: 700 }}>
-                              ผู้ใช้รายงาน
-                            </span>
-                          )}
+                          <span
+                            style={{
+                              backgroundColor: r.status === "pending" ? "#fef3c7" : r.status === "rejected" ? "#fee2e2" : "#dcfce7",
+                              color: r.status === "pending" ? "#92400e" : r.status === "rejected" ? "#b91c1c" : "#15803d",
+                              padding: "2px 8px",
+                              borderRadius: 12,
+                              fontSize: 11,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {r.status === "pending" ? "รอตรวจสอบ" : r.status === "rejected" ? "ไม่อนุมัติ" : "อนุมัติแล้ว"}
+                          </span>
+                          <span style={{ marginLeft: 6, backgroundColor: r.isMock ? "#f1f5f9" : "#dcfce7", color: r.isMock ? "#64748b" : "#15803d", padding: "2px 8px", borderRadius: 12, fontSize: 11, fontWeight: 700 }}>
+                            {r.isMock ? "Mockup" : "ผู้ใช้รายงาน"}
+                          </span>
                         </td>
                         <td style={{ padding: "10px 12px", textAlign: "right" }}>
                           <div style={{ display: "inline-flex", gap: 6 }}>
+                            {r.status === "pending" && (
+                              <button
+                                onClick={() => handleApproveReport(r.id)}
+                                style={{
+                                  padding: "4px 8px",
+                                  borderRadius: 6,
+                                  border: "1px solid #86efac",
+                                  backgroundColor: "#dcfce7",
+                                  color: "#15803d",
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                ยืนยันข้อมูล
+                              </button>
+                            )}
                             <button
                               onClick={() => setEditingReport(r)}
                               style={{
