@@ -510,6 +510,21 @@ export default function App() {
     doSearch(searchQuery, cat);
   };
 
+  const closeAuthModal = () => {
+    setAuthModalOpen(false);
+    setAuthEmail("");
+    setAuthPassword("");
+    setAuthConfirmPassword("");
+    setAuthFullName("");
+    setAuthOtp("");
+    setAuthOtpSent(false);
+    setAuthLoading(false);
+    setAuthError("");
+    setAuthSuccess("");
+    setAdminPortalMode(false);
+    setAdminPasscode("");
+  };
+
   // ─── Authentication Handlers for Regular Users ────────────────────────────
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3089,7 +3104,7 @@ export default function App() {
             padding: "1rem",
             backdropFilter: "blur(4px)",
           }}
-          onClick={() => setAuthModalOpen(false)}
+          onClick={closeAuthModal}
         >
           <div
             style={{
@@ -3163,7 +3178,7 @@ export default function App() {
               )}
 
               <button
-                onClick={() => setAuthModalOpen(false)}
+                onClick={closeAuthModal}
                 style={{ background: "none", border: "none", fontSize: 24, cursor: "pointer", color: "var(--color-muted)", lineHeight: 1 }}
               >
                 ×
