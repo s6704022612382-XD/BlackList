@@ -406,6 +406,10 @@ export default function App() {
         setCurrentUser(userObj);
         checkAdminStatus(data.user.email);
       } else {
+        const adminActive = localStorage.getItem("bs_admin_active") === "true";
+        if (adminActive) {
+          setCurrentUser({ email: "admin", fullName: "ผู้ดูแลระบบ", role: "admin" });
+        }
         checkAdminStatus(null);
       }
     });
@@ -516,6 +520,9 @@ export default function App() {
     // Admin secret bypass
     if (adminPortalMode) {
       if (adminPasscode.trim() === "admin1234" || adminPasscode.trim() === "admin") {
+        const adminUser = { email: "admin", fullName: "ผู้ดูแลระบบ", role: "admin" };
+        setCurrentUser(adminUser);
+        localStorage.setItem("bs_current_user", JSON.stringify(adminUser));
         setIsAdmin(true);
         localStorage.setItem("bs_admin_active", "true");
         setAuthModalOpen(false);
@@ -2623,25 +2630,6 @@ export default function App() {
             </div>
 
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <button
-                onClick={handleLogout}
-                style={{
-                  padding: "8px 16px",
-                  borderRadius: 8,
-                  backgroundColor: "#fff1f2",
-                  color: "#be123c",
-                  border: "1px solid #fda4af",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <CanvasIcon name="logout" size={14} color="#be123c" />
-                <span>ออกจากระบบแอดมิน</span>
-              </button>
               <button
                 onClick={handlePurgeMockData}
                 style={{
