@@ -1007,6 +1007,7 @@ export default function App() {
   };
 
   const em = isAdmin && editMode;
+  const canViewAppealStatus = Boolean(currentUser && isAdmin);
 
   return (
     <div style={{ minHeight: "100vh", backgroundColor: "var(--color-bg)", display: "flex", flexDirection: "column", color: "var(--color-text)" }}>
@@ -2321,7 +2322,7 @@ export default function App() {
             >
               ยื่นคำร้องใหม่
             </button>
-            {isAdmin && (
+            {canViewAppealStatus && (
               <button
                 onClick={() => setAppealTab("list")}
                 style={{
@@ -2340,7 +2341,7 @@ export default function App() {
             )}
           </div>
 
-          {(!isAdmin || appealTab === "form") && (
+          {(!canViewAppealStatus || appealTab === "form") && (
             <>
               {appealSubmitted ? (
                 <div
@@ -2362,21 +2363,23 @@ export default function App() {
                     แอดมินจะตรวจสอบหลักฐานข้อเท็จจริงตามขั้นตอน และจะดำเนินการตามข้อมูลที่ยื่นเข้ามา
                   </div>
                   <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
-                    <button
-                      onClick={() => { setAppealSubmitted(false); setAppealTab("list"); }}
-                      style={{
-                        padding: "10px 22px",
-                        backgroundColor: "#2563eb",
-                        color: "white",
-                        border: "none",
-                        borderRadius: 8,
-                        fontWeight: 700,
-                        fontSize: 14,
-                        cursor: "pointer",
-                      }}
-                    >
-                      ดูรายการคำร้อง ({appeals.length})
-                    </button>
+                    {canViewAppealStatus && (
+                      <button
+                        onClick={() => { setAppealSubmitted(false); setAppealTab("list"); }}
+                        style={{
+                          padding: "10px 22px",
+                          backgroundColor: "#2563eb",
+                          color: "white",
+                          border: "none",
+                          borderRadius: 8,
+                          fontWeight: 700,
+                          fontSize: 14,
+                          cursor: "pointer",
+                        }}
+                      >
+                        ดูรายการคำร้อง ({appeals.length})
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setAppealSubmitted(false);
@@ -2506,7 +2509,7 @@ export default function App() {
           )}
 
           {/* Appeal Status List */}
-          {isAdmin && appealTab === "list" && (
+          {canViewAppealStatus && appealTab === "list" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               {appeals.length === 0 ? (
                 <div style={{ backgroundColor: "white", padding: "3rem", borderRadius: 14, textAlign: "center", border: "1px solid var(--color-border)" }}>
