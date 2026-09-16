@@ -439,20 +439,27 @@ export default function App() {
   const realReportsCount = reports.length - mockReportsCount;
 
   // Search Logic
-  const doSearch = (queryOverride?: { account: string; name: string; idcard: string; item: string }, catOverride?: string) => {
+  const doSearch = (
+    queryOverride?: { account: string; name: string; idcard: string; item: string },
+    catOverride?: string,
+    paymentOverride?: string,
+    sortOverride?: "latest" | "amount" | "times",
+  ) => {
     const q = queryOverride || searchQuery;
     const cleanAccount = normalizeStr(q.account);
     const cleanName = q.name.toLowerCase().trim();
     const cleanId = normalizeStr(q.idcard);
     const cleanItem = q.item.toLowerCase().trim();
+    const targetPayment = paymentOverride !== undefined ? paymentOverride : searchFilterPayment;
     const targetCategory = catOverride !== undefined ? catOverride : searchFilterCategory;
+    const targetSort = sortOverride !== undefined ? sortOverride : searchSortBy;
 
     const isAllDefault =
       !cleanAccount &&
       !cleanName &&
       !cleanId &&
       !cleanItem &&
-      searchFilterPayment === "ทุกช่องทางชำระเงิน" &&
+      targetPayment === "ทุกช่องทางชำระเงิน" &&
       targetCategory === "ทุกประเภท";
 
     if (isAllDefault) {
@@ -473,7 +480,7 @@ export default function App() {
           ? ((r.itemDetail && r.itemDetail.toLowerCase().includes(cleanItem)) ||
              (r.detail && r.detail.toLowerCase().includes(cleanItem)))
           : true;
-        const matchPayment = searchFilterPayment !== "ทุกช่องทางชำระเงิน" ? r.payment === searchFilterPayment : true;
+        const matchPayment = targetPayment !== "ทุกช่องทางชำระเงิน" ? r.payment === targetPayment : true;
         const matchCat = targetCategory !== "ทุกประเภท" ? r.category === targetCategory : true;
 
         const hasTextQuery = cleanAccount || cleanName || cleanId || cleanItem;
@@ -483,9 +490,9 @@ export default function App() {
         return matchPayment && matchCat;
       });
 
-      if (searchSortBy === "amount") {
+      if (targetSort === "amount") {
         filtered = [...filtered].sort((a, b) => b.amount - a.amount);
-      } else if (searchSortBy === "times") {
+      } else if (targetSort === "times") {
         filtered = [...filtered].sort((a, b) => b.times - a.times);
       } else {
         filtered = [...filtered].sort((a, b) => b.id - a.id);
@@ -1751,8 +1758,9 @@ export default function App() {
                 <select
                   value={searchFilterPayment}
                   onChange={e => {
-                    setSearchFilterPayment(e.target.value);
-                    setTimeout(() => doSearch(), 40);
+                    const payment = e.target.value;
+                    setSearchFilterPayment(payment);
+                    doSearch(undefined, undefined, payment);
                   }}
                   style={{
                     width: "100%",
@@ -1777,8 +1785,9 @@ export default function App() {
                 <select
                   value={searchFilterCategory}
                   onChange={e => {
-                    setSearchFilterCategory(e.target.value);
-                    setTimeout(() => doSearch(), 40);
+                    const category = e.target.value;
+                    setSearchFilterCategory(category);
+                    doSearch(undefined, category);
                   }}
                   style={{
                     width: "100%",
@@ -1803,8 +1812,9 @@ export default function App() {
                 <select
                   value={searchSortBy}
                   onChange={e => {
-                    setSearchSortBy(e.target.value as any);
-                    setTimeout(() => doSearch(), 40);
+                    const sort = e.target.value as "latest" | "amount" | "times";
+                    setSearchSortBy(sort);
+                    doSearch(undefined, undefined, undefined, sort);
                   }}
                   style={{
                     width: "100%",
@@ -2311,24 +2321,26 @@ export default function App() {
             >
               ยื่นคำร้องใหม่
             </button>
-            <button
-              onClick={() => setAppealTab("list")}
-              style={{
-                padding: "8px 18px",
-                borderRadius: 8,
-                border: "none",
-                backgroundColor: appealTab === "list" ? "#2563eb" : "var(--color-surface2)",
-                color: appealTab === "list" ? "white" : "var(--color-muted)",
-                fontWeight: 700,
-                fontSize: 14,
-                cursor: "pointer",
-              }}
-            >
-              ตรวจสอบสถานะคำร้องอุทธรณ์ ({appeals.length})
-            </button>
+            {isAdmin && (
+              <button
+                onClick={() => setAppealTab("list")}
+                style={{
+                  padding: "8px 18px",
+                  borderRadius: 8,
+                  border: "none",
+                  backgroundColor: appealTab === "list" ? "#2563eb" : "var(--color-surface2)",
+                  color: appealTab === "list" ? "white" : "var(--color-muted)",
+                  fontWeight: 700,
+                  fontSize: 14,
+                  cursor: "pointer",
+                }}
+              >
+                ตรวจสอบสถานะคำร้องอุทธรณ์ ({appeals.length})
+              </button>
+            )}
           </div>
 
-          {appealTab === "form" && (
+          {(!isAdmin || appealTab === "form") && (
             <>
               {appealSubmitted ? (
                 <div
@@ -2347,7 +2359,7 @@ export default function App() {
                     ส่งคำร้องอุทธรณ์เข้าสู่ระบบเรียบร้อยแล้ว
                   </div>
                   <div style={{ fontSize: 14, color: "#475569", maxWidth: 500, margin: "0 auto 24px", lineHeight: 1.6 }}>
-                    แอดมินจะตรวจสอบหลักฐานข้อเท็จจริงตามขั้นตอน ท่านสามารถติดตามผลได้ที่แท็บ &quot;ตรวจสอบสถานะคำร้องอุทธรณ์&quot;
+                    แอดมินจะตรวจสอบหลักฐานข้อเท็จจริงตามขั้นตอน และจะดำเนินการตามข้อมูลที่ยื่นเข้ามา
                   </div>
                   <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
                     <button
@@ -2494,7 +2506,7 @@ export default function App() {
           )}
 
           {/* Appeal Status List */}
-          {appealTab === "list" && (
+          {isAdmin && appealTab === "list" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               {appeals.length === 0 ? (
                 <div style={{ backgroundColor: "white", padding: "3rem", borderRadius: 14, textAlign: "center", border: "1px solid var(--color-border)" }}>
