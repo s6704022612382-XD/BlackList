@@ -134,4 +134,10 @@ html, body, #root {
   .show-mobile {
     display: block !important;
   }
+  .admin-stats-grid {
+    grid-template-columns: repeat(5, minmax(145px, 1fr)) !important;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 8px;
+  }
 }

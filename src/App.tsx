@@ -215,6 +215,7 @@ const DEFAULT_APPEAL_REASONS = [
 ];
 
 const normalizeStr = (str: string) => str.replace(/[-\s]/g, "").toLowerCase().trim();
+const normalizeUsername = (value: string) => value.trim().normalize("NFKC").replace(/\s+/g, " ").toLowerCase();
 
 // ─── Main Application ───────────────────────────────────────────────────────
 export default function App() {
@@ -659,17 +660,44 @@ export default function App() {
         return;
       }
 
-      // Try Supabase Auth in background (optional/non-blocking)
+      if (localUsers.some((u: any) => normalizeUsername(u.fullName || "") === normalizeUsername(authFullName))) {
+        setAuthLoading(false);
+        setAuthError("ชื่อผู้ใช้นี้ถูกใช้งานแล้ว กรุณาเลือกชื่ออื่น");
+        return;
+      }
+
+      const { data: usernameAvailable, error: usernameCheckError } = await supabase.rpc("is_username_available", {
+        candidate_username: authFullName.trim(),
+      });
+      if (usernameCheckError) {
+        setAuthLoading(false);
+        setAuthError("ตรวจสอบชื่อผู้ใช้ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        return;
+      }
+      if (!usernameAvailable) {
+        setAuthLoading(false);
+        setAuthError("ชื่อผู้ใช้นี้ถูกใช้งานแล้ว กรุณาเลือกชื่ออื่น");
+        return;
+      }
+
       try {
-        await supabase.auth.signUp({
+        const { error } = await supabase.auth.signUp({
           email,
           password: authPassword,
           options: {
             data: { full_name: authFullName.trim() },
           },
         });
+        if (error) {
+          setAuthLoading(false);
+          setAuthError("สมัครสมาชิกไม่สำเร็จ กรุณาตรวจสอบอีเมลและลองอีกครั้ง");
+          return;
+        }
       } catch (err) {
         console.warn("Supabase signUp warning:", err);
+        setAuthLoading(false);
+        setAuthError("สมัครสมาชิกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        return;
       }
 
       // Save user to local registered database
@@ -1035,11 +1063,11 @@ export default function App() {
           <div style={{ display: "flex", alignItems: "center", gap: 6 }} className="hidden-mobile">
             {([
               { key: "home", label: "หน้าหลัก" },
-              { key: "search", label: `ตรวจสอบบัญชี/ผู้ขาย (${publicReports.length})` },
+              { key: "search", label: "ตรวจสอบบัญชี/ผู้ขาย" },
               { key: "report", label: "แจ้งรายงานคนโกง" },
-              { key: "appeal", label: `ยื่นอุทธรณ์ (${appeals.length})` },
+              { key: "appeal", label: "ยื่นอุทธรณ์" },
               { key: "about", label: "เกี่ยวกับเรา" },
-            ] as const).map(n => (
+            ] as const).filter(n => !isAdmin || n.key === "home" || n.key === "search").map(n => (
               <button
                 key={n.key}
                 onClick={() => setPage(n.key)}
@@ -1259,11 +1287,11 @@ export default function App() {
           <div style={{ backgroundColor: "#090d16", borderTop: "1px solid rgba(255,255,255,0.1)", padding: "14px 1.5rem" }}>
             {([
               { key: "home", label: "หน้าหลัก" },
-              { key: "search", label: `ตรวจสอบบัญชี/ผู้ขาย (${publicReports.length})` },
+              { key: "search", label: "ตรวจสอบบัญชี/ผู้ขาย" },
               { key: "report", label: "แจ้งรายงานคนโกง" },
-              { key: "appeal", label: `ยื่นอุทธรณ์ (${appeals.length})` },
+              { key: "appeal", label: "ยื่นอุทธรณ์" },
               { key: "about", label: "เกี่ยวกับเรา" },
-            ] as const).map(n => (
+            ] as const).filter(n => !isAdmin || n.key === "home" || n.key === "search").map(n => (
               <div
                 key={n.key}
                 onClick={() => { setPage(n.key); setMobileMenuOpen(false); }}
@@ -2666,6 +2694,7 @@ export default function App() {
 
           {/* Admin Stats Overview */}
           <div
+            className="admin-stats-grid"
             style={{
               display: "grid",
               gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
@@ -2682,6 +2711,7 @@ export default function App() {
             ].map((stat, i) => (
               <div
                 key={i}
+                className="admin-stat-card"
                 style={{
                   backgroundColor: "white",
                   borderRadius: 12,
@@ -2755,7 +2785,7 @@ export default function App() {
               </div>
 
               <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                  <table style={{ width: "100%", minWidth: 1120, borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
                   <thead>
                     <tr style={{ backgroundColor: "var(--color-bg)", borderBottom: "1px solid var(--color-border)" }}>
                       <th style={{ padding: "10px 12px" }}>ID</th>
@@ -2783,7 +2813,8 @@ export default function App() {
                         <td style={{ padding: "10px 12px" }}>{r.category}</td>
                         <td style={{ padding: "10px 12px", color: "#b91c1c", fontWeight: 600 }}>{r.itemDetail || "-"}</td>
                         <td style={{ padding: "10px 12px", fontWeight: 700, color: "var(--color-red)" }}>฿{r.amount.toLocaleString()}</td>
-                        <td style={{ padding: "10px 12px" }}>
+                        <td style={{ padding: "10px 12px", whiteSpace: "nowrap" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
                           <span
                             style={{
                               backgroundColor: r.status === "pending" ? "#fef3c7" : r.status === "rejected" ? "#fee2e2" : "#dcfce7",
@@ -2796,9 +2827,10 @@ export default function App() {
                           >
                             {r.status === "pending" ? "รอตรวจสอบ" : r.status === "rejected" ? "ไม่อนุมัติ" : "อนุมัติแล้ว"}
                           </span>
-                          <span style={{ marginLeft: 6, backgroundColor: r.isMock ? "#f1f5f9" : "#dcfce7", color: r.isMock ? "#64748b" : "#15803d", padding: "2px 8px", borderRadius: 12, fontSize: 11, fontWeight: 700 }}>
+                          <span style={{ backgroundColor: r.isMock ? "#f1f5f9" : "#dcfce7", color: r.isMock ? "#64748b" : "#15803d", padding: "2px 8px", borderRadius: 12, fontSize: 11, fontWeight: 700 }}>
                             {r.isMock ? "Mockup" : "ผู้ใช้รายงาน"}
                           </span>
+                          </div>
                         </td>
                         <td style={{ padding: "10px 12px", textAlign: "right" }}>
                           <div style={{ display: "inline-flex", gap: 6 }}>

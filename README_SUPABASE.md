@@ -39,10 +39,11 @@
 1. สร้าง Project ใน Supabase
 2. เปิด SQL Editor
 3. รัน `supabase_schema.sql` เพียงครั้งเดียว
-4. สร้าง `.env.local` จาก `.env.example`
-5. ใส่ `VITE_SUPABASE_URL` และ `VITE_SUPABASE_ANON_KEY`
-6. รัน `npm install`
-7. รัน `npm run dev`
+4. รัน `supabase_username_uniqueness.sql` และ `supabase_appeals_auth_policy.sql`
+5. สร้าง `.env.local` จาก `.env.example`
+6. ใส่ `VITE_SUPABASE_URL` และ `VITE_SUPABASE_ANON_KEY`
+7. รัน `npm install`
+8. รัน `npm run dev`
 
 ## Authentication
 
