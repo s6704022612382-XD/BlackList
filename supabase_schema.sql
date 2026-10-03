@@ -110,10 +110,10 @@ on public.appeals for select
 to anon, authenticated
 using (true);
 
-create policy "Users can insert appeals"
+create policy "Authenticated users can insert own appeals"
 on public.appeals for insert
-to authenticated, anon
-with check (true);
+to authenticated
+with check (appellant_user_id = auth.uid());
 
 create policy "Allow update appeals"
 on public.appeals for update

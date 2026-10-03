@@ -29,6 +29,7 @@ interface Appeal {
   id: number;
   reportName: string;
   accountNumber: string;
+  appellantUserId?: string | null;
   reason: string;
   detail: string;
   evidence?: string;
@@ -323,6 +324,7 @@ export default function App() {
     id: Number(a.id),
     reportName: a.report_name,
     accountNumber: a.account_number || a.account || "",
+    appellantUserId: a.appellant_user_id ?? null,
     reason: a.reason,
     detail: a.detail,
     evidence: a.evidence ?? undefined,
@@ -435,6 +437,7 @@ export default function App() {
   const mockReportsCount = reports.filter(r => r.isMock).length;
   const realReportsCount = reports.length - mockReportsCount;
   const publicReports = reports.filter(r => r.status === "approved");
+  const adminAppeals = appeals.filter(appeal => Boolean(appeal.appellantUserId));
   const publicTotalDamage = publicReports.reduce((sum, report) => sum + report.amount, 0);
   const publicTotalReportsCount = publicReports.reduce((sum, report) => sum + report.times, 0);
 
@@ -538,6 +541,9 @@ export default function App() {
     // Admin secret bypass
     if (adminPortalMode) {
       if (adminPasscode.trim() === "admin1234" || adminPasscode.trim() === "admin") {
+        try {
+          await supabase.auth.signOut();
+        } catch {}
         const adminUser = { email: "admin", fullName: "ผู้ดูแลระบบ", role: "admin" };
         setCurrentUser(adminUser);
         localStorage.setItem("bs_current_user", JSON.stringify(adminUser));
@@ -812,6 +818,11 @@ export default function App() {
       return;
     }
 
+    if (isAdmin || currentUser.role === "admin") {
+      showToast("บัญชีผู้ดูแลระบบไม่สามารถยื่นคำร้องอุทธรณ์ได้");
+      return;
+    }
+
     if (
       !appealForm.reportName.trim() ||
       !appealForm.accountNumber.trim() ||
@@ -824,6 +835,12 @@ export default function App() {
     }
 
     const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      setAuthMode("login");
+      setAuthModalOpen(true);
+      showToast("กรุณาเข้าสู่ระบบด้วยบัญชีผู้ใช้ทั่วไปก่อนยื่นคำร้องอุทธรณ์");
+      return;
+    }
     const { data, error } = await supabase
       .from("appeals")
       .insert({
@@ -835,7 +852,7 @@ export default function App() {
         contact: appealForm.contact.trim(),
         status: "รอตรวจสอบ",
         date: new Date().toLocaleDateString("th-TH", { day: "2-digit", month: "2-digit", year: "numeric" }),
-        appellant_user_id: user?.id || null,
+        appellant_user_id: user.id,
       })
       .select("*")
       .single();
@@ -2660,7 +2677,7 @@ export default function App() {
               { label: "รายงานทั้งหมด", value: reports.length, color: "#0f172a", iconName: "chart" as IconName },
               { label: "ข้อมูลจริง (จากผู้ใช้)", value: realReportsCount, color: "#16a34a", iconName: "user" as IconName },
               { label: "ข้อมูลจำลอง (Mockup)", value: mockReportsCount, color: "#64748b", iconName: "package" as IconName },
-              { label: "คำร้องรอพิจารณา", value: appeals.filter(a => a.status === "รอตรวจสอบ").length, color: "#d97706", iconName: "clock" as IconName },
+              { label: "คำร้องรอพิจารณา", value: adminAppeals.filter(a => a.status === "รอตรวจสอบ").length, color: "#d97706", iconName: "clock" as IconName },
               { label: "ความเสียหายรวม", value: `฿${totalDamage.toLocaleString()}`, color: "#dc2626", iconName: "money" as IconName },
             ].map((stat, i) => (
               <div
@@ -2723,7 +2740,7 @@ export default function App() {
               }}
             >
               <CanvasIcon name="scale" size={15} color={adminActiveTab === "appeals" ? "white" : "var(--color-muted)"} />
-              <span>จัดการคำร้องอุทธรณ์ ({appeals.length})</span>
+              <span>จัดการคำร้องอุทธรณ์ ({adminAppeals.length})</span>
             </button>
           </div>
 
@@ -2842,7 +2859,7 @@ export default function App() {
           {/* 2. Admin Appeals Management */}
           {adminActiveTab === "appeals" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {appeals.length === 0 ? (
+              {adminAppeals.length === 0 ? (
                 <div style={{ backgroundColor: "white", padding: "3rem", borderRadius: 14, textAlign: "center", border: "1px solid var(--color-border)" }}>
                   <div style={{ marginBottom: 10 }}>
                     <CanvasIcon name="inbox" size={40} color="var(--color-muted)" />
@@ -2850,7 +2867,7 @@ export default function App() {
                   <div style={{ fontWeight: 700, fontSize: 16 }}>ยังไม่มีรายการคำร้องอุทธรณ์ในระบบ</div>
                 </div>
               ) : (
-                appeals.map(ap => (
+                adminAppeals.map(ap => (
                   <div key={ap.id} style={{ backgroundColor: "white", borderRadius: 14, border: "1px solid var(--color-border)", padding: "1.5rem" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
                       <div>
