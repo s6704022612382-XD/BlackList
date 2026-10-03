@@ -235,16 +235,13 @@ export default function App() {
   // Authentication Modal State (Login & Registration for Regular Users)
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [userReportsModalOpen, setUserReportsModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register" | "otp">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authConfirmPassword, setAuthConfirmPassword] = useState("");
   const [authFullName, setAuthFullName] = useState("");
-  const [authOtp, setAuthOtp] = useState("");
-  const [authOtpSent, setAuthOtpSent] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [authSuccess, setAuthSuccess] = useState("");
   const [adminPortalMode, setAdminPortalMode] = useState(false);
   const [adminPasscode, setAdminPasscode] = useState("");
 
@@ -526,11 +523,8 @@ export default function App() {
     setAuthPassword("");
     setAuthConfirmPassword("");
     setAuthFullName("");
-    setAuthOtp("");
-    setAuthOtpSent(false);
     setAuthLoading(false);
     setAuthError("");
-    setAuthSuccess("");
     setAdminPortalMode(false);
     setAdminPasscode("");
   };
@@ -539,7 +533,6 @@ export default function App() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
-    setAuthSuccess("");
     const email = authEmail.trim().toLowerCase();
 
     // Admin secret bypass
@@ -702,73 +695,6 @@ export default function App() {
       return;
     }
 
-    // Mode: OTP passwordless login
-    if (authMode === "otp") {
-      if (!authOtpSent) {
-        setAuthLoading(true);
-        let otpSentViaSupabase = false;
-        try {
-          const { error } = await supabase.auth.signInWithOtp({
-            email,
-            options: { shouldCreateUser: true },
-          });
-          if (!error) otpSentViaSupabase = true;
-        } catch {}
-
-        setAuthLoading(false);
-        setAuthOtpSent(true);
-        if (otpSentViaSupabase) {
-          setAuthSuccess(`ส่งรหัสยืนยัน 6 หลักไปที่ ${email} แล้ว กรุณาตรวจสอบกล่องข้อความ`);
-        } else {
-          // Dev / Preview fallback OTP code
-          const mockCode = "123456";
-          localStorage.setItem("bs_preview_otp", mockCode);
-          setAuthSuccess(`ส่งรหัสยืนยันไปที่ ${email} แล้ว (รหัสทดสอบ: ${mockCode})`);
-        }
-      } else {
-        if (authOtp.trim().length < 6) {
-          setAuthError("กรุณากรอกรหัส OTP 6 หลักให้ครบถ้วน");
-          return;
-        }
-        setAuthLoading(true);
-
-        let verifiedUser: any = null;
-        try {
-          const { data, error } = await supabase.auth.verifyOtp({
-            email,
-            token: authOtp.trim(),
-            type: "email",
-          });
-          if (!error && data?.user) {
-            verifiedUser = {
-              email: data.user.email || email,
-              fullName: data.user.user_metadata?.full_name || email.split("@")[0],
-            };
-          }
-        } catch {}
-
-        const previewOtp = localStorage.getItem("bs_preview_otp") || "123456";
-        if (!verifiedUser && authOtp.trim() === previewOtp) {
-          verifiedUser = {
-            email,
-            fullName: email.split("@")[0],
-          };
-        }
-
-        setAuthLoading(false);
-        if (verifiedUser) {
-          setCurrentUser(verifiedUser);
-          localStorage.setItem("bs_current_user", JSON.stringify(verifiedUser));
-          setAuthModalOpen(false);
-          setAuthOtp("");
-          setAuthOtpSent(false);
-          checkAdminStatus(email);
-          showToast("เข้าสู่ระบบด้วยอีเมลสำเร็จ");
-        } else {
-          setAuthError("รหัส OTP ไม่ถูกต้องหรือหมดอายุแล้ว");
-        }
-      }
-    }
   };
 
   const handleLogout = async () => {
@@ -787,7 +713,6 @@ export default function App() {
       setAuthMode("login");
       setAdminPortalMode(false);
       setAuthError("");
-      setAuthSuccess("");
       setAuthModalOpen(true);
     }
     showToast("ออกจากระบบเรียบร้อยแล้ว");
@@ -3181,7 +3106,7 @@ export default function App() {
               {!adminPortalMode ? (
                 <div style={{ display: "flex", gap: 4, backgroundColor: "#f1f5f9", padding: "4px", borderRadius: 10 }}>
                   <button
-                    onClick={() => { setAuthMode("login"); setAuthError(""); setAuthSuccess(""); }}
+                    onClick={() => { setAuthMode("login"); setAuthError(""); }}
                     style={{
                       padding: "7px 14px",
                       borderRadius: 7,
@@ -3197,7 +3122,7 @@ export default function App() {
                     เข้าสู่ระบบ
                   </button>
                   <button
-                    onClick={() => { setAuthMode("register"); setAuthError(""); setAuthSuccess(""); }}
+                    onClick={() => { setAuthMode("register"); setAuthError(""); }}
                     style={{
                       padding: "7px 14px",
                       borderRadius: 7,
@@ -3211,22 +3136,6 @@ export default function App() {
                     }}
                   >
                     สมัครสมาชิก (คนธรรมดา)
-                  </button>
-                  <button
-                    onClick={() => { setAuthMode("otp"); setAuthError(""); setAuthSuccess(""); setAuthOtpSent(false); }}
-                    style={{
-                      padding: "7px 12px",
-                      borderRadius: 7,
-                      border: "none",
-                      backgroundColor: authMode === "otp" ? "white" : "transparent",
-                      color: authMode === "otp" ? "var(--color-navy)" : "var(--color-muted)",
-                      fontWeight: 700,
-                      fontSize: 12.5,
-                      cursor: "pointer",
-                      boxShadow: authMode === "otp" ? "0 2px 4px rgba(0,0,0,0.06)" : "none",
-                    }}
-                  >
-                    รหัส OTP
                   </button>
                 </div>
               ) : (
@@ -3249,9 +3158,7 @@ export default function App() {
               <div style={{ fontSize: 12.5, color: "var(--color-muted)", marginBottom: 14, lineHeight: 1.4 }}>
                 {authMode === "register"
                   ? "สมัครสมาชิกสำหรับประชาชนทั่วไป เพื่อร่วมตรวจสอบ ติดตามรายงาน และแจ้งเตือนภัยคนโกง"
-                  : authMode === "login"
-                  ? "เข้าสู่ระบบสมาชิกสำหรับบุคคลทั่วไป เพื่อจัดการรายงานและติดตามสถานะ"
-                  : "เข้าสู่ระบบด่วนโดยไม่ต้องใช้รหัสผ่าน รับรหัสยืนยันผ่านอีเมลของคุณ"}
+                  : "เข้าสู่ระบบสมาชิกสำหรับบุคคลทั่วไป เพื่อจัดการรายงานและติดตามสถานะ"}
               </div>
             )}
 
@@ -3273,26 +3180,6 @@ export default function App() {
               >
                 <CanvasIcon name="warning" size={16} color="#dc2626" />
                 <span>{authError}</span>
-              </div>
-            )}
-
-            {authSuccess && (
-              <div
-                style={{
-                  backgroundColor: "#f0fdf4",
-                  border: "1px solid #bbf7d0",
-                  borderRadius: 8,
-                  padding: "10px 14px",
-                  color: "#166534",
-                  fontSize: 13,
-                  marginBottom: 14,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <CanvasIcon name="check" size={16} color="#166534" />
-                <span>{authSuccess}</span>
               </div>
             )}
 
@@ -3330,15 +3217,13 @@ export default function App() {
                     type="email"
                   />
 
-                  {authMode !== "otp" && (
-                    <FormField
-                      label="รหัสผ่าน *"
-                      value={authPassword}
-                      onChange={setAuthPassword}
-                      placeholder="ความยาวอย่างน้อย 6 ตัวอักษร"
-                      type="password"
-                    />
-                  )}
+                  <FormField
+                    label="รหัสผ่าน *"
+                    value={authPassword}
+                    onChange={setAuthPassword}
+                    placeholder="ความยาวอย่างน้อย 6 ตัวอักษร"
+                    type="password"
+                  />
 
                   {authMode === "register" && (
                     <FormField
@@ -3350,14 +3235,6 @@ export default function App() {
                     />
                   )}
 
-                  {authMode === "otp" && authOtpSent && (
-                    <FormField
-                      label="รหัส OTP 6 หลักที่ได้รับทางอีเมล *"
-                      value={authOtp}
-                      onChange={setAuthOtp}
-                      placeholder="เช่น 123456"
-                    />
-                  )}
                 </>
               )}
 
@@ -3391,10 +3268,6 @@ export default function App() {
                     ? "เข้าสู่ระบบแอดมิน"
                     : authMode === "register"
                     ? "สมัครสมาชิกสำหรับคนธรรมดา"
-                    : authMode === "otp"
-                    ? authOtpSent
-                      ? "ยืนยันรหัส OTP"
-                      : "ขอรหัส OTP ทางอีเมล"
                     : "เข้าสู่ระบบ"}
                 </span>
               </button>
@@ -3404,7 +3277,7 @@ export default function App() {
                 {!adminPortalMode ? (
                   <button
                     type="button"
-                    onClick={() => { setAdminPortalMode(true); setAuthError(""); setAuthSuccess(""); }}
+                    onClick={() => { setAdminPortalMode(true); setAuthError(""); }}
                     style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}
                   >
                     สำหรับเจ้าหน้าที่ / ผู้ดูแลระบบ (Admin) &gt;
@@ -3412,7 +3285,7 @@ export default function App() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => { setAdminPortalMode(false); setAuthError(""); setAuthSuccess(""); }}
+                    onClick={() => { setAdminPortalMode(false); setAuthError(""); }}
                     style={{ background: "none", border: "none", color: "#2563eb", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}
                   >
                     กลับสู่หน้าเข้าสู่ระบบทั่วไป
