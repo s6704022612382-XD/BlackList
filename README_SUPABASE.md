@@ -41,13 +41,19 @@
 3. รัน `supabase_schema.sql` เพียงครั้งเดียว
 4. รัน `supabase_username_uniqueness.sql` และ `supabase_appeals_auth_policy.sql`
 5. สร้าง `.env.local` จาก `.env.example`
-6. ใส่ `VITE_SUPABASE_URL` และ `VITE_SUPABASE_ANON_KEY`
+6. ใส่ `VITE_SUPABASE_URL` และ `VITE_SUPABASE_ANON_KEY` หรือ `VITE_SUPABASE_PUBLISHABLE_KEY`
 7. รัน `npm install`
 8. รัน `npm run dev`
 
+สำหรับ Vercel ให้เพิ่ม environment variables เดียวกันใน Project Settings > Environment Variables โดยตั้งค่าให้ครอบคลุม Production และ Preview แล้ว redeploy หลังบันทึก ใช้เฉพาะ anon/public หรือ publishable key ห้ามใช้ `service_role` key ใน frontend
+
 ## Authentication
 
-การแจ้งรายงานและการยื่นอุทธรณ์ต้องมี Supabase Auth session โดยหน้าเว็บใช้ Phone OTP ผ่าน Supabase Auth
+ระบบสมาชิกใช้ Supabase Auth แบบอีเมลและรหัสผ่าน เปิด Email provider ใน Supabase ก่อนใช้งาน
+
+ตั้งค่า Site URL และ Redirect URLs ใน Auth > URL Configuration ให้ครอบคลุม URL ที่ใช้งานจริง เช่น `https://black-list-rosy.vercel.app/` และ URL สำหรับ dev server การกู้รหัสผ่านจะ redirect กลับมายัง origin ของเว็บไซต์
+
+หากเปิด Confirm email ผู้สมัครต้องกดยืนยันจากอีเมลก่อนเข้าสู่ระบบ
 
 ## หมายเหตุ
 

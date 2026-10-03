@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, type ReactNode, type CSSProperties, type ElementType } from "react";
-import { supabase } from "./lib/supabase";
+import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import {
   Bell,
+  ChevronDown,
   ShieldCheck,
   Pencil,
   Mail,
@@ -221,6 +222,9 @@ const normalizeUsername = (value: string) => value.trim().normalize("NFKC").repl
 export default function App() {
   const [page, setPage] = useState<"home" | "search" | "report" | "appeal" | "about" | "admin">("home");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const desktopProfileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileProfileMenuRef = useRef<HTMLDivElement>(null);
 
   // User & Admin Auth State
   const [currentUser, setCurrentUser] = useState<{ email: string; fullName?: string; role?: string } | null>(() => {
@@ -237,13 +241,19 @@ export default function App() {
   // Authentication Modal State (Login & Registration for Regular Users)
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [userReportsModalOpen, setUserReportsModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register" | "forgotPassword">("login");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authConfirmPassword, setAuthConfirmPassword] = useState("");
   const [authFullName, setAuthFullName] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [authSuccess, setAuthSuccess] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [passwordChangeError, setPasswordChangeError] = useState("");
+  const [passwordChangeLoading, setPasswordChangeLoading] = useState(false);
   const [adminPortalMode, setAdminPortalMode] = useState(false);
   const [adminPasscode, setAdminPasscode] = useState("");
 
@@ -396,6 +406,12 @@ export default function App() {
   };
 
   useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === "PASSWORD_RECOVERY") {
+        setChangePasswordModalOpen(true);
+      }
+    });
+
     // Initial Session Check
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
@@ -427,10 +443,30 @@ export default function App() {
       .subscribe();
 
     return () => {
+      subscription.unsubscribe();
       supabase.removeChannel(reportsChannel);
       supabase.removeChannel(appealsChannel);
     };
   }, []);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!desktopProfileMenuRef.current?.contains(target) && !mobileProfileMenuRef.current?.contains(target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileMenuOpen]);
 
   // Stats
   const totalDamage = reports.reduce((s, r) => s + r.amount, 0);
@@ -529,6 +565,7 @@ export default function App() {
     setAuthFullName("");
     setAuthLoading(false);
     setAuthError("");
+    setAuthSuccess("");
     setAdminPortalMode(false);
     setAdminPasscode("");
   };
@@ -537,6 +574,7 @@ export default function App() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
+    setAuthSuccess("");
     const email = authEmail.trim().toLowerCase();
 
     // Admin secret bypass
@@ -562,8 +600,32 @@ export default function App() {
       }
     }
 
+    if (!isSupabaseConfigured) {
+      setAuthError("ระบบสมาชิกยังตั้งค่า Supabase ไม่ครบ กรุณาตั้ง VITE_SUPABASE_URL และ VITE_SUPABASE_ANON_KEY (หรือ VITE_SUPABASE_PUBLISHABLE_KEY) ใน Vercel");
+      return;
+    }
+
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setAuthError("กรุณากรอกที่อยู่อีเมลที่ถูกต้อง");
+      return;
+    }
+
+    if (authMode === "forgotPassword") {
+      setAuthLoading(true);
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (error) {
+          setAuthError(`ส่งลิงก์รีเซ็ตรหัสผ่านไม่สำเร็จ: ${error.message}`);
+        } else {
+          setAuthSuccess("ส่งลิงก์รีเซ็ตรหัสผ่านไปยังอีเมลแล้ว กรุณาตรวจสอบกล่องจดหมายและโฟลเดอร์สแปม");
+        }
+      } catch (error) {
+        setAuthError(error instanceof Error ? error.message : "เชื่อมต่อระบบไม่ได้ กรุณาลองใหม่อีกครั้ง");
+      } finally {
+        setAuthLoading(false);
+      }
       return;
     }
 
@@ -666,12 +728,23 @@ export default function App() {
         return;
       }
 
-      const { data: usernameAvailable, error: usernameCheckError } = await supabase.rpc("is_username_available", {
-        candidate_username: authFullName.trim(),
-      });
-      if (usernameCheckError) {
+      let usernameAvailable: boolean | null = null;
+      try {
+        const { data, error } = await supabase.rpc("is_username_available", {
+          candidate_username: authFullName.trim(),
+        });
+        if (error) {
+          const message = error.code === "PGRST202"
+            ? "ยังไม่ได้ติดตั้งระบบตรวจสอบชื่อผู้ใช้ใน Supabase กรุณารัน supabase_username_uniqueness.sql ก่อน"
+            : `ตรวจสอบชื่อผู้ใช้ไม่สำเร็จ: ${error.message}`;
+          setAuthLoading(false);
+          setAuthError(message);
+          return;
+        }
+        usernameAvailable = data;
+      } catch (error) {
         setAuthLoading(false);
-        setAuthError("ตรวจสอบชื่อผู้ใช้ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        setAuthError(error instanceof Error ? error.message : "เชื่อมต่อระบบตรวจสอบชื่อผู้ใช้ไม่ได้");
         return;
       }
       if (!usernameAvailable) {
@@ -681,7 +754,7 @@ export default function App() {
       }
 
       try {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email,
           password: authPassword,
           options: {
@@ -689,46 +762,100 @@ export default function App() {
           },
         });
         if (error) {
+          const message = error.message.toLowerCase();
+          if (message.includes("already registered") || message.includes("already been registered") || message.includes("user already exists")) {
+            setAuthError("อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบหรือกดลืมรหัสผ่าน");
+          } else if (message.includes("database error saving new user") || message.includes("duplicate key")) {
+            setAuthError("สร้างบัญชีไม่สำเร็จ ชื่อผู้ใช้อาจซ้ำ หรือยังตั้งค่า Supabase ไม่ครบ");
+          } else if (message.includes("email rate limit")) {
+            setAuthError("ส่งอีเมลยืนยันบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่");
+          } else {
+            setAuthError(`สมัครสมาชิกไม่สำเร็จ: ${error.message}`);
+          }
           setAuthLoading(false);
-          setAuthError("สมัครสมาชิกไม่สำเร็จ กรุณาตรวจสอบอีเมลและลองอีกครั้ง");
           return;
         }
+
+          if (data.user && data.user.identities?.length === 0) {
+            setAuthLoading(false);
+            setAuthError("อีเมลนี้อาจมีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบหรือกดลืมรหัสผ่าน");
+            return;
+          }
+
+        if (!data.session) {
+          setAuthLoading(false);
+          setAuthPassword("");
+          setAuthConfirmPassword("");
+          setAuthSuccess("สมัครสมาชิกสำเร็จ กรุณายืนยันอีเมลจากลิงก์ที่ส่งไปก่อนเข้าสู่ระบบ");
+          return;
+        }
+
+        const userObj = {
+          email: data.user?.email || email,
+          fullName: data.user?.user_metadata?.full_name || authFullName.trim(),
+          role: "user",
+        };
+        setCurrentUser(userObj);
+        localStorage.setItem("bs_current_user", JSON.stringify(userObj));
+        setAuthLoading(false);
+        setAuthModalOpen(false);
+        setAuthPassword("");
+        setAuthConfirmPassword("");
+        setAuthFullName("");
+        showToast(`สมัครสมาชิกสำเร็จ! ยินดีต้อนรับคุณ ${userObj.fullName}`);
+        return;
       } catch (err) {
         console.warn("Supabase signUp warning:", err);
         setAuthLoading(false);
-        setAuthError("สมัครสมาชิกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        setAuthError(err instanceof Error ? `สมัครสมาชิกไม่สำเร็จ: ${err.message}` : "เชื่อมต่อระบบสมัครสมาชิกไม่ได้ กรุณาลองใหม่อีกครั้ง");
         return;
       }
+    }
 
-      // Save user to local registered database
-      const newUser = {
-        id: "usr_" + Date.now(),
-        email,
-        fullName: authFullName.trim(),
-        password: authPassword,
-        role: "user",
-        createdAt: new Date().toISOString(),
-      };
-      localUsers.push(newUser);
-      localStorage.setItem("bs_registered_users", JSON.stringify(localUsers));
+  };
 
-      const userObj = {
-        email: newUser.email,
-        fullName: newUser.fullName,
-        role: "user",
-      };
-      setCurrentUser(userObj);
-      localStorage.setItem("bs_current_user", JSON.stringify(userObj));
-
-      setAuthLoading(false);
-      setAuthModalOpen(false);
-      setAuthPassword("");
-      setAuthConfirmPassword("");
-      setAuthFullName("");
-      showToast(`สมัครสมาชิกสำเร็จ! ยินดีต้อนรับคุณ ${userObj.fullName}`);
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordChangeError("");
+    if (newPassword.length < 6) {
+      setPasswordChangeError("รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordChangeError("รหัสผ่านใหม่และการยืนยันไม่ตรงกัน");
       return;
     }
 
+    setPasswordChangeLoading(true);
+    try {
+      let user = null;
+      try {
+        const { data } = await supabase.auth.getUser();
+        user = data.user;
+      } catch {}
+
+      if (user && user.email?.toLowerCase() === currentUser?.email.toLowerCase()) {
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) throw error;
+      } else {
+        const localUsers = JSON.parse(localStorage.getItem("bs_registered_users") || "[]");
+        const matchingUser = localUsers.find((item: any) => item.email?.toLowerCase() === currentUser?.email.toLowerCase());
+        if (!matchingUser) {
+          throw new Error("บัญชีนี้ไม่มี session สำหรับเปลี่ยนรหัสผ่าน กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่");
+        }
+        matchingUser.password = newPassword;
+        localStorage.setItem("bs_registered_users", JSON.stringify(localUsers));
+      }
+
+      setChangePasswordModalOpen(false);
+      setNewPassword("");
+      setConfirmNewPassword("");
+      showToast("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว");
+    } catch (error) {
+      setPasswordChangeError(error instanceof Error ? error.message : "เปลี่ยนรหัสผ่านไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setPasswordChangeLoading(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -751,6 +878,95 @@ export default function App() {
     }
     showToast("ออกจากระบบเรียบร้อยแล้ว");
   };
+
+  const renderProfileMenu = (compact = false) => (
+    <div
+      ref={compact ? mobileProfileMenuRef : desktopProfileMenuRef}
+      style={{ position: "relative", flex: compact ? 1 : undefined }}
+    >
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={profileMenuOpen}
+        onClick={() => setProfileMenuOpen(open => !open)}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: compact ? "space-between" : undefined,
+          gap: 8,
+          width: compact ? "100%" : undefined,
+          padding: compact ? "9px 12px" : "6px 10px",
+          borderRadius: 20,
+          border: "1px solid rgba(255,255,255,0.18)",
+          backgroundColor: profileMenuOpen ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.08)",
+          color: "#f8fafc",
+          cursor: "pointer",
+          font: "inherit",
+        }}
+      >
+        <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span style={{ width: 24, height: 24, borderRadius: "50%", backgroundColor: isAdmin ? "#f59e0b" : "#3b82f6", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <CanvasIcon name={isAdmin ? "crown" : "user"} size={13} color="white" />
+          </span>
+          <span style={{ display: "flex", flexDirection: "column", textAlign: "left", lineHeight: 1.15, minWidth: 0 }}>
+            <span style={{ maxWidth: compact ? 180 : 130, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: 700 }}>
+              {currentUser?.fullName || currentUser?.email}
+            </span>
+            <span style={{ fontSize: 10, color: isAdmin ? "#fde047" : "#94a3b8" }}>
+              {isAdmin ? "ผู้ดูแลระบบ" : "สมาชิกทั่วไป"}
+            </span>
+          </span>
+        </span>
+        <ChevronDown aria-hidden="true" size={14} color="#94a3b8" />
+      </button>
+
+      {profileMenuOpen && (
+        <div
+          role="menu"
+          style={{
+            position: "absolute",
+            ...(compact ? { bottom: "calc(100% + 8px)", left: 0, right: 0 } : { top: "calc(100% + 8px)", right: 0 }),
+            minWidth: compact ? undefined : 210,
+            zIndex: 100,
+            padding: 6,
+            borderRadius: 10,
+            border: "1px solid var(--color-border)",
+            backgroundColor: "white",
+            boxShadow: "0 12px 30px rgba(0,0,0,0.2)",
+          }}
+        >
+          {!isAdmin && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setProfileMenuOpen(false); setUserReportsModalOpen(true); }}
+              style={{ width: "100%", padding: "10px 12px", border: "none", borderRadius: 7, background: "transparent", color: "#0f172a", textAlign: "left", fontSize: 13, cursor: "pointer" }}
+            >
+              รายงานของฉัน
+            </button>
+          )}
+          {!isAdmin && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setProfileMenuOpen(false); setPasswordChangeError(""); setChangePasswordModalOpen(true); }}
+              style={{ width: "100%", padding: "10px 12px", border: "none", borderRadius: 7, background: "transparent", color: "#0f172a", textAlign: "left", fontSize: 13, cursor: "pointer" }}
+            >
+              เปลี่ยนรหัสผ่าน
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => { setProfileMenuOpen(false); handleLogout(); }}
+            style={{ width: "100%", padding: "10px 12px", border: "none", borderRadius: 7, background: "transparent", color: "#be123c", textAlign: "left", fontSize: 13, fontWeight: 700, cursor: "pointer" }}
+          >
+            {isAdmin ? "ออกจากระบบแอดมิน" : "ออกจากระบบ"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   // Submit Report
   const submitReport = async () => {
@@ -1139,83 +1355,7 @@ export default function App() {
              {/* Auth Buttons: Sign In / Sign Up for Regular Users */}
             <div style={{ marginLeft: 8, borderLeft: "1px solid rgba(255,255,255,0.15)", paddingLeft: 12, display: "flex", alignItems: "center", gap: 8 }}>
               {currentUser ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  {/* User Profile Pill */}
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      backgroundColor: "rgba(255,255,255,0.08)",
-                      padding: "5px 12px",
-                      borderRadius: 20,
-                      border: "1px solid rgba(255,255,255,0.15)",
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: 22,
-                        height: 22,
-                        borderRadius: "50%",
-                        backgroundColor: isAdmin ? "#f59e0b" : "#3b82f6",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}
-                    >
-                      <CanvasIcon name={isAdmin ? "crown" : "user"} size={12} color="white" />
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.15 }}>
-                      <span style={{ maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: 700, color: "#f8fafc" }}>
-                        {currentUser.fullName || currentUser.email}
-                      </span>
-                      <span style={{ fontSize: 10, color: isAdmin ? "#fde047" : "#94a3b8" }}>
-                        {isAdmin ? "ผู้ดูแลระบบ" : "สมาชิกทั่วไป"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* My Reports Button for Regular User */}
-                  {!isAdmin && (
-                    <button
-                      onClick={() => setUserReportsModalOpen(true)}
-                      title="ดูรายงานคนโกงที่คุณเคยส่ง"
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: 8,
-                        backgroundColor: "rgba(255,255,255,0.08)",
-                        border: "1px solid rgba(255,255,255,0.2)",
-                        color: "#e2e8f0",
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                      }}
-                    >
-                      <CanvasIcon name="document" size={13} color="#93c5fd" />
-                      <span>รายงานของฉัน</span>
-                    </button>
-                  )}
-
-                  <button
-                    onClick={handleLogout}
-                    title={isAdmin ? "ออกจากระบบแอดมิน" : "ออกจากระบบ"}
-                    style={{
-                      padding: "6px 11px",
-                      borderRadius: 8,
-                      border: "1px solid rgba(255,255,255,0.2)",
-                      backgroundColor: "transparent",
-                      color: isAdmin ? "#fda4af" : "#cbd5e1",
-                      fontSize: 12,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {isAdmin ? "ออกจากระบบแอดมิน" : "ออก"}
-                  </button>
-                </div>
+                renderProfileMenu()
               ) : (
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
@@ -1363,20 +1503,7 @@ export default function App() {
                   </button>
                 </>
               ) : (
-                <button
-                  onClick={() => { handleLogout(); setMobileMenuOpen(false); }}
-                  style={{
-                    flex: 1,
-                    padding: "9px",
-                    background: "rgba(255,255,255,0.08)",
-                    border: "1px solid rgba(255,255,255,0.2)",
-                    color: "#f8fafc",
-                    borderRadius: 8,
-                    fontSize: 13,
-                  }}
-                >
-                  ออกจากระบบ ({currentUser.fullName || currentUser.email})
-                </button>
+                renderProfileMenu(true)
               )}
             </div>
           </div>
@@ -3153,9 +3280,18 @@ export default function App() {
             {/* Modal Header & Tabs */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
               {!adminPortalMode ? (
+                authMode === "forgotPassword" ? (
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode("login"); setAuthError(""); setAuthSuccess(""); }}
+                    style={{ padding: "7px 12px", border: "none", background: "#f1f5f9", borderRadius: 8, color: "var(--color-navy)", fontWeight: 700, cursor: "pointer" }}
+                  >
+                    กลับไปเข้าสู่ระบบ
+                  </button>
+                ) : (
                 <div style={{ display: "flex", gap: 4, backgroundColor: "#f1f5f9", padding: "4px", borderRadius: 10 }}>
                   <button
-                    onClick={() => { setAuthMode("login"); setAuthError(""); }}
+                    onClick={() => { setAuthMode("login"); setAuthError(""); setAuthSuccess(""); }}
                     style={{
                       padding: "7px 14px",
                       borderRadius: 7,
@@ -3171,7 +3307,7 @@ export default function App() {
                     เข้าสู่ระบบ
                   </button>
                   <button
-                    onClick={() => { setAuthMode("register"); setAuthError(""); }}
+                    onClick={() => { setAuthMode("register"); setAuthError(""); setAuthSuccess(""); }}
                     style={{
                       padding: "7px 14px",
                       borderRadius: 7,
@@ -3187,6 +3323,7 @@ export default function App() {
                     สมัครสมาชิก (คนธรรมดา)
                   </button>
                 </div>
+                )
               ) : (
                 <div style={{ fontWeight: 800, fontSize: 17, display: "flex", alignItems: "center", gap: 8 }}>
                   <CanvasIcon name="crown" size={18} color="#f59e0b" />
@@ -3207,6 +3344,8 @@ export default function App() {
               <div style={{ fontSize: 12.5, color: "var(--color-muted)", marginBottom: 14, lineHeight: 1.4 }}>
                 {authMode === "register"
                   ? "สมัครสมาชิกสำหรับประชาชนทั่วไป เพื่อร่วมตรวจสอบ ติดตามรายงาน และแจ้งเตือนภัยคนโกง"
+                  : authMode === "forgotPassword"
+                  ? "กรอกอีเมลที่ใช้สมัคร เราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ให้คุณ"
                   : "เข้าสู่ระบบสมาชิกสำหรับบุคคลทั่วไป เพื่อจัดการรายงานและติดตามสถานะ"}
               </div>
             )}
@@ -3229,6 +3368,12 @@ export default function App() {
               >
                 <CanvasIcon name="warning" size={16} color="#dc2626" />
                 <span>{authError}</span>
+              </div>
+            )}
+
+            {authSuccess && (
+              <div style={{ backgroundColor: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: "10px 14px", color: "#166534", fontSize: 13, marginBottom: 14 }}>
+                {authSuccess}
               </div>
             )}
 
@@ -3266,13 +3411,25 @@ export default function App() {
                     type="email"
                   />
 
-                  <FormField
-                    label="รหัสผ่าน *"
-                    value={authPassword}
-                    onChange={setAuthPassword}
-                    placeholder="ความยาวอย่างน้อย 6 ตัวอักษร"
-                    type="password"
-                  />
+                  {authMode !== "forgotPassword" && (
+                    <FormField
+                      label="รหัสผ่าน *"
+                      value={authPassword}
+                      onChange={setAuthPassword}
+                      placeholder="ความยาวอย่างน้อย 6 ตัวอักษร"
+                      type="password"
+                    />
+                  )}
+
+                  {authMode === "login" && (
+                    <button
+                      type="button"
+                      onClick={() => { setAuthMode("forgotPassword"); setAuthError(""); setAuthSuccess(""); }}
+                      style={{ alignSelf: "flex-end", padding: 0, border: "none", background: "none", color: "#2563eb", fontSize: 12.5, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}
+                    >
+                      ลืมรหัสผ่าน?
+                    </button>
+                  )}
 
                   {authMode === "register" && (
                     <FormField
@@ -3317,13 +3474,23 @@ export default function App() {
                     ? "เข้าสู่ระบบแอดมิน"
                     : authMode === "register"
                     ? "สมัครสมาชิกสำหรับคนธรรมดา"
+                    : authMode === "forgotPassword"
+                    ? "ส่งลิงก์รีเซ็ตรหัสผ่าน"
                     : "เข้าสู่ระบบ"}
                 </span>
               </button>
 
               {/* Bottom toggle for Admin / Regular user */}
               <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--color-border)", display: "flex", justifyContent: "center", alignItems: "center", fontSize: 12 }}>
-                {!adminPortalMode ? (
+                {!adminPortalMode && authMode === "forgotPassword" ? (
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode("login"); setAuthError(""); setAuthSuccess(""); }}
+                    style={{ background: "none", border: "none", color: "#2563eb", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}
+                  >
+                    กลับไปเข้าสู่ระบบ
+                  </button>
+                ) : !adminPortalMode ? (
                   <button
                     type="button"
                     onClick={() => { setAdminPortalMode(true); setAuthError(""); }}
@@ -3341,6 +3508,35 @@ export default function App() {
                   </button>
                 )}
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {changePasswordModalOpen && currentUser && !isAdmin && (
+        <div
+          style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.65)", zIndex: 130, display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem", backdropFilter: "blur(4px)" }}
+          onClick={() => setChangePasswordModalOpen(false)}
+        >
+          <div
+            style={{ backgroundColor: "white", borderRadius: 16, maxWidth: 460, width: "100%", padding: "2rem", boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)" }}
+            onClick={event => event.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+              <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0 }}>เปลี่ยนรหัสผ่าน</h2>
+              <button type="button" onClick={() => setChangePasswordModalOpen(false)} style={{ background: "none", border: "none", fontSize: 24, cursor: "pointer", color: "var(--color-muted)" }}>×</button>
+            </div>
+            {passwordChangeError && (
+              <div style={{ backgroundColor: "#fef2f2", border: "1px solid #fecaca", borderRadius: 8, padding: "10px 14px", color: "#dc2626", fontSize: 13, marginBottom: 14 }}>
+                {passwordChangeError}
+              </div>
+            )}
+            <form onSubmit={handlePasswordChange} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <FormField label="รหัสผ่านใหม่ *" value={newPassword} onChange={setNewPassword} placeholder="อย่างน้อย 6 ตัวอักษร" type="password" />
+              <FormField label="ยืนยันรหัสผ่านใหม่ *" value={confirmNewPassword} onChange={setConfirmNewPassword} placeholder="กรอกรหัสผ่านใหม่อีกครั้ง" type="password" />
+              <button type="submit" disabled={passwordChangeLoading} style={{ padding: 12, border: "none", borderRadius: 8, backgroundColor: "#2563eb", color: "white", fontWeight: 800, cursor: passwordChangeLoading ? "not-allowed" : "pointer", opacity: passwordChangeLoading ? 0.6 : 1 }}>
+                {passwordChangeLoading ? "กำลังบันทึก..." : "บันทึกรหัสผ่านใหม่"}
+              </button>
             </form>
           </div>
         </div>
